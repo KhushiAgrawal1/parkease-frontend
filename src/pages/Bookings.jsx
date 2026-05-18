@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import toast from 'react-hot-toast'
 import {
   Plus, Search, RefreshCw, LogIn, LogOut, X,
-  Eye, RotateCcw, Filter, CalendarCheck
+  Eye, RotateCcw, Filter, CalendarCheck, MapPin, AlertTriangle
 } from 'lucide-react'
 
 function StatusBadge({ status }) {
@@ -18,6 +18,38 @@ function BookingModal({ open, onClose, lots, onCreated }) {
   const [vehicles, setVehicles] = useState([])
   const [usersList, setUsersList] = useState([])
   const [loading, setLoading] = useState(false)
+  const [filteredLots, setFilteredLots] = useState([])
+
+  useEffect(() => {
+    setFilteredLots(lots)
+  }, [lots])
+
+  const handleGPS = () => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by your browser')
+      return
+    }
+    const toastId = toast.loading('Finding nearest lots...')
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords
+          const res = await lotAPI.search({ lat: latitude, lng: longitude, radius: 10.0 })
+          if (res.data.length > 0) {
+            setFilteredLots(res.data)
+            setForm(f => ({ ...f, lotId: res.data[0].id, spotId: '' }))
+            toast.success(`Found ${res.data.length} lot(s) near you`, { id: toastId })
+          } else {
+            setFilteredLots(lots)
+            toast.error('No parking lots found near your location', { id: toastId })
+          }
+        } catch (err) {
+          toast.error('Failed to search nearby lots', { id: toastId })
+        }
+      },
+      () => toast.error('Location access denied', { id: toastId })
+    )
+  }
 
   useEffect(() => {
     if (user?.id && open) {
@@ -102,10 +134,19 @@ function BookingModal({ open, onClose, lots, onCreated }) {
             </div>
           )}
           <div className="input-group">
-            <label>Parking Lot</label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <label style={{ margin: 0 }}>Parking Lot</label>
+              <button type="button" onClick={handleGPS} style={{ 
+                background: 'none', border: 'none', color: 'var(--accent)', 
+                fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, 
+                cursor: 'pointer', padding: 0, fontWeight: 600 
+              }}>
+                <MapPin size={12} /> Find Nearest
+              </button>
+            </div>
             <select value={form.lotId} onChange={e => setForm(f => ({ ...f, lotId: e.target.value, spotId: '' }))} required>
               <option value="">Select a lot</option>
-              {lots.map(l => <option key={l.id} value={l.id}>{l.name} – {l.city}</option>)}
+              {filteredLots.map(l => <option key={l.id} value={l.id}>{l.name} – {l.city}</option>)}
             </select>
           </div>
           <div className="input-group">
@@ -276,10 +317,10 @@ function DetailsModal({ booking, onClose }) {
           <div class="row"><span>Status:</span> <strong>${details.booking?.status || 'N/A'}</strong></div>
           <div class="row"><span>Date:</span> <strong>${new Date().toLocaleDateString()}</strong></div>
           <div class="row"><span>Spot:</span> <strong>${details.spot?.spotNumber || 'N/A'}</strong></div>
-          <div class="row"><span>Duration:</span> <strong>${details.booking?.startTime ? new Date(details.booking.startTime).toLocaleString() : 'N/A'} to ${details.booking?.endTime ? new Date(details.booking.endTime).toLocaleString() : 'N/A'}</strong></div>
+          <div class="row"><span>Duration:</span> <strong>${details.booking?.startTime ? new Date(details.booking.startTime).toLocaleString() : 'N/A'} to ${details.booking?.actualCheckOutTime ? new Date(details.booking.actualCheckOutTime).toLocaleString() : (details.booking?.endTime ? new Date(details.booking.endTime).toLocaleString() : 'N/A')}</strong></div>
           
           <div class="total"><span>Total Amount:</span> <span>Rs. ${details.payment?.amount || booking.totalAmount || 0}</span></div>
-          <div class="row" style="border:none"><span>Payment Status:</span> <strong>${details.payment?.success ? 'Success' : 'Pending'}</strong></div>
+          <div class="row" style="border:none"><span>Payment Status:</span> <strong>${details.payment?.status === 'PAID' ? 'Success' : 'Pending'}</strong></div>
           
           <div class="footer">
             Thank you for choosing ParkEase!<br/>
@@ -308,16 +349,21 @@ function DetailsModal({ booking, onClose }) {
               <Row label="Status"><StatusBadge status={details.booking?.status} /></Row>
               <Row label="Type"><span className="badge badge-primary">{details.booking?.bookingType || 'PRE_BOOKING'}</span></Row>
               <Row label="Start">{details.booking?.startTime ? new Date(details.booking.startTime).toLocaleString() : '—'}</Row>
-              <Row label="End">{details.booking?.endTime ? new Date(details.booking.endTime).toLocaleString() : '—'}</Row>
+              {details.booking?.endTime && (
+                <Row label="Est. End">{new Date(details.booking.endTime).toLocaleString()}</Row>
+              )}
+              {details.booking?.actualCheckOutTime && (
+                <Row label="Checked Out">{new Date(details.booking.actualCheckOutTime).toLocaleString()}</Row>
+              )}
             </Section>
             <Section title="Spot">
               <Row label="Spot #">{details.spot?.spotNumber || '—'}</Row>
               <Row label="Status"><span className={`badge badge-${details.spot?.status?.toLowerCase()}`}>{details.spot?.status}</span></Row>
             </Section>
             <Section title="Payment">
-              <Row label="Amount">₹{details.payment?.amount ?? '—'}</Row>
-              <Row label="Success">{details.payment?.success ? '✅ Yes' : '❌ No'}</Row>
-              <Row label="Refunded">{details.payment?.refunded ? '✅ Yes' : '—'}</Row>
+              <Row label="Amount">₹{details.payment?.amount ?? booking.totalAmount ?? '—'}</Row>
+              <Row label="Success">{details.payment?.status === 'PAID' ? '✅ Yes' : '❌ No'}</Row>
+              <Row label="Refunded">{details.payment?.status === 'REFUNDED' ? '✅ Yes' : '—'}</Row>
             </Section>
             
             <button className="btn btn-primary" onClick={handleDownloadReceipt} style={{ justifyContent: 'center', marginTop: 10 }}>
@@ -362,12 +408,63 @@ export default function Bookings() {
   const [spotsMap, setSpotsMap] = useState({})
   const [vehiclesMap, setVehiclesMap] = useState({})
 
-  const fetchBookings = async () => {
-    setLoading(true)
+  const showAutoCancelToast = (bookingId, reason) => {
+    toast.custom((t) => (
+      <div style={{
+        background: 'rgba(15, 23, 42, 0.95)',
+        backdropFilter: 'blur(16px)',
+        border: '1px solid rgba(239, 68, 68, 0.3)',
+        padding: '16px 20px',
+        borderRadius: '16px',
+        boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5), 0 0 40px rgba(239, 68, 68, 0.15)',
+        color: '#fff',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 16,
+        maxWidth: '380px',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        opacity: t.visible ? 1 : 0,
+        transform: t.visible ? 'translateY(0)' : 'translateY(20px)',
+        fontFamily: 'var(--font-body)'
+      }}>
+        <div style={{
+          width: 42, height: 42, borderRadius: '12px',
+          background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          boxShadow: '0 4px 12px rgba(239, 68, 68, 0.4)',
+          flexShrink: 0
+        }}>
+          <AlertTriangle size={20} color="#fff" />
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>⚠️ Auto-Cancellation Triggered</span>
+          </div>
+          <div style={{ fontSize: 12, marginTop: 4, color: '#cbd5e1', lineHeight: 1.4 }}>
+            Booking <strong style={{ color: '#fff' }}>#{bookingId}</strong> has been cancelled due to <strong style={{ color: '#ef4444' }}>{reason}</strong> (2-min limit).
+          </div>
+        </div>
+        <button 
+          onClick={() => toast.dismiss(t.id)} 
+          style={{
+            background: 'none', border: 'none', color: '#94a3b8', 
+            cursor: 'pointer', padding: 4, display: 'flex', 
+            alignItems: 'center', justifyContent: 'center',
+            borderRadius: '50%', transition: 'background 0.2s'
+          }}
+        >
+          <X size={14} />
+        </button>
+      </div>
+    ), { id: `auto-cancel-${bookingId}`, duration: 6000 })
+  }
+
+  const fetchBookings = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const promises = [
         user?.role === 'DRIVER' ? bookingAPI.getByUser(user.id) : bookingAPI.getAll(),
-        lotAPI.getAll()
+        user?.role === 'MANAGER' ? lotAPI.getByManager(user.id) : lotAPI.getAll()
       ]
       
       if (user?.role === 'ADMIN' || user?.role === 'MANAGER') {
@@ -378,15 +475,60 @@ export default function Bookings() {
 
       const [allRes, lotsRes, usersRes] = await Promise.all(promises)
       
-      setBookings(allRes.data)
+      const managerLotIds = lotsRes.data.map(l => l.id)
+      let filteredBookings = allRes.data
+      if (user?.role === 'MANAGER') {
+        filteredBookings = allRes.data.filter(b => managerLotIds.includes(b.lotId))
+      }
+      
       setLots(lotsRes.data)
+      
+      // 🔥 Proactive Auto-Cancellation Check
+      const now = new Date()
+      let updatedSome = false
+      for (const b of filteredBookings) {
+        if (b.status === 'PENDING_PAYMENT' && b.bookingType === 'PRE_BOOKING' && b.createdAt) {
+          const createdTime = new Date(b.createdAt)
+          if (now - createdTime > 120000) { // 2 minutes
+            try {
+              await bookingAPI.cancel(b.id)
+              showAutoCancelToast(b.id, 'unpaid deposit')
+              updatedSome = true
+            } catch (err) {
+              console.error("Auto-cancel failed", err)
+            }
+          }
+        }
+        else if (b.status === 'RESERVED' && b.startTime) {
+          const startTime = new Date(b.startTime)
+          if (now - startTime > 120000) { // 2 minutes past start time
+            try {
+              await bookingAPI.cancel(b.id)
+              showAutoCancelToast(b.id, 'no-show check-in')
+              updatedSome = true
+            } catch (err) {
+              console.error("Auto-cancel failed", err)
+            }
+          }
+        }
+      }
+
+      if (updatedSome) {
+        const freshRes = await (user?.role === 'DRIVER' ? bookingAPI.getByUser(user.id) : bookingAPI.getAll())
+        filteredBookings = freshRes.data
+        if (user?.role === 'MANAGER') {
+          filteredBookings = freshRes.data.filter(b => managerLotIds.includes(b.lotId))
+        }
+      }
+
+      setBookings(filteredBookings)
       
       const uMap = {}
       usersRes.data.forEach(u => { uMap[u.id] = u.fullName || u.email })
       setUsersMap(uMap)
 
-      const uniqueLots = [...new Set(allRes.data.map(b => b.lotId))]
-      const uniqueUsers = [...new Set(allRes.data.map(b => b.userId))]
+      const uniqueLots = [...new Set(filteredBookings.map(b => b.lotId))]
+      const uniqueUsers = [...new Set(filteredBookings.map(b => b.userId))]
 
       const spotPromises = uniqueLots.map(id => spotAPI.getByLot(id).catch(() => ({ data: [] })))
       const vehiclePromises = uniqueUsers.map(id => vehicleAPI.getByUser(id).catch(() => ({ data: [] })))
@@ -406,7 +548,7 @@ export default function Bookings() {
       })
       setVehiclesMap(vMap)
     } catch { toast.error('Failed to load bookings') }
-    finally { setLoading(false) }
+    finally { if (!silent) setLoading(false) }
   }
 
   const handlePaymentComplete = (bookingId) => {
@@ -416,15 +558,60 @@ export default function Bookings() {
     setDetailsBooking({ id: bookingId }) // Automatically open details/receipt after payment
   }
 
-  useEffect(() => { fetchBookings() }, [])
+  useEffect(() => { 
+    fetchBookings() 
+    const interval = setInterval(() => fetchBookings(true), 10000)
+    return () => clearInterval(interval)
+  }, [])
 
   const handleAction = async (action, id) => {
     try {
-      if (action === 'checkin') { await bookingAPI.checkIn(id); toast.success('Checked in!') }
-      else if (action === 'checkout') { await bookingAPI.checkOut(id); toast.success('Checked out!') }
-      else if (action === 'cancel') { await bookingAPI.cancel(id); toast.success('Booking cancelled') }
+      if (action === 'checkin') { 
+        await bookingAPI.checkIn(id); 
+        toast.success(
+          <div>
+            <strong>🚗 Check-in Logged!</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Booking-service initiated live timer.</p>
+          </div>, 
+          { style: { background: '#16a34a', color: '#fff' } }
+        ) 
+      }
+      else if (action === 'checkout') { 
+        await bookingAPI.checkOut(id); 
+        toast.success(
+          <div>
+            <strong>💳 Check-out Complete</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Booking-service generated final invoice.</p>
+          </div>, 
+          { style: { background: '#2563eb', color: '#fff' } }
+        ) 
+      }
+      else if (action === 'cancel') { 
+        const b = bookings.find(x => x.id === id)
+        await bookingAPI.cancel(id); 
+        if (b && b.status === 'RESERVED') {
+          toast(
+            <div>
+              <strong>💸 Booking Cancelled & Refunded</strong>
+              <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Refund has been automatically processed to your account.</p>
+            </div>, 
+            { style: { background: '#10b981', color: '#fff' } }
+          )
+        } else {
+          toast.success('Booking cancelled successfully.')
+        }
+      }
       else if (action === 'retry') { await bookingAPI.retryPayment(id); toast.success('Payment retried') }
-      else if (action === 'refund') { await bookingAPI.refund(id); toast.success('Refund processed') }
+      else if (action === 'refund') { 
+        await bookingAPI.refund(id); 
+        toast(
+          <div>
+            <strong>💸 Refund Processed</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Payment-service successfully reversed transaction.</p>
+          </div>, 
+          { style: { background: '#14b8a6', color: '#fff' } }
+        ) 
+      }
       fetchBookings()
     } catch (err) {
       toast.error(err.response?.data?.message || 'Action failed')
@@ -444,10 +631,20 @@ export default function Bookings() {
   return (
     <div>
       <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h1>Bookings</h1>
-            <p>Manage parking reservations · {bookings.length} total</p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ 
+              width: 52, height: 52, borderRadius: 14, 
+              background: 'linear-gradient(135deg, rgba(59,130,246,0.2), rgba(59,130,246,0.05))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid rgba(59,130,246,0.2)'
+            }}>
+              <CalendarCheck size={28} color="var(--accent-bright)" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>Bookings</h1>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 14 }}>Manage parking reservations · {bookings.length} total</p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={fetchBookings}><RefreshCw size={14} /></button>
@@ -492,13 +689,13 @@ export default function Bookings() {
             <thead>
               <tr>
                 <th>ID</th>
-                <th>User ID</th>
                 <th>User Name</th>
                 <th>Lot Name</th>
                 <th>Spot Name</th>
                 <th>Vehicle Plate</th>
                 <th>Status</th>
                 <th>Start Time</th>
+                <th>End / Checkout</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -510,13 +707,13 @@ export default function Bookings() {
               ) : displayed.map(b => (
                 <tr key={b.id}>
                   <td style={{ fontWeight: 600, color: 'var(--accent-bright)' }}>#{b.id}</td>
-                  <td>{b.userId}</td>
                   <td style={{ fontWeight: 500 }}>{usersMap[b.userId] || `ID: ${b.userId}`}</td>
                   <td>{lots.find(l => l.id === b.lotId)?.name || b.lotId}</td>
                   <td>{spotsMap[b.spotId] || b.spotId}</td>
                   <td><span className="badge badge-primary">{vehiclesMap[b.vehicleId] || b.vehicleId}</span></td>
                   <td><StatusBadge status={b.status} /></td>
                   <td style={{ fontSize: 12 }}>{b.startTime ? new Date(b.startTime).toLocaleString() : '—'}</td>
+                  <td style={{ fontSize: 12 }}>{b.actualCheckOutTime ? new Date(b.actualCheckOutTime).toLocaleString() : (b.endTime ? new Date(b.endTime).toLocaleString() : '—')}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button className="btn btn-secondary btn-sm" onClick={() => setDetailsBooking(b)} title="View Details">
@@ -543,8 +740,8 @@ export default function Bookings() {
                         </button>
                       )}
                       {b.status === 'CANCELLED' && (
-                        <button className="btn btn-secondary btn-sm" onClick={() => handleAction('refund', b.id)} title="Get Refund">
-                          Get Refund
+                        <button className="btn btn-secondary btn-sm" onClick={() => handleAction('refund', b.id)} title={user?.role === 'DRIVER' ? "Retry Refund" : "Force Refund"}>
+                          {user?.role === 'DRIVER' ? "Retry Refund" : "Force Refund"}
                         </button>
                       )}
                       {b.status === 'FAILED' && (

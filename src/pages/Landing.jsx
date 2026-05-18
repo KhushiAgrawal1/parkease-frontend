@@ -1,7 +1,67 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { lotAPI, spotAPI } from '../services/api'
-import { Zap, MapPin, ArrowRight, ParkingSquare, Shield, Clock, Smartphone } from 'lucide-react'
+import { Zap, MapPin, ArrowRight, Car, Bike, Truck, Shield, Clock, Smartphone } from 'lucide-react'
+
+function MiniSpotGrid({ lotId, onUpdate }) {
+  const [spots, setSpots] = useState([])
+  useEffect(() => {
+    spotAPI.getByLot(lotId).then(res => {
+      setSpots(res.data)
+      if (onUpdate) onUpdate(res.data.filter(s => s.status === 'AVAILABLE').length)
+    }).catch(() => {})
+  }, [lotId, onUpdate])
+
+  if (!spots || spots.length === 0) return null
+
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+      {spots.map(spot => (
+        <div key={spot.id} title={`Spot ${spot.spotNumber} - ${spot.status}`} style={{
+          width: 12, height: 12, borderRadius: 3,
+          background: spot.status === 'AVAILABLE' ? 'var(--green)' : spot.status === 'OCCUPIED' ? 'var(--red)' : 'var(--amber)',
+          opacity: 0.8
+        }} />
+      ))}
+    </div>
+  )
+}
+
+function LotCard({ lot, index, onClick }) {
+  const [avail, setAvail] = useState(lot.availableSpots)
+  
+  return (
+    <div className={`glass-card stagger-${(index % 4) + 1}`} style={{ cursor: 'pointer', transition: 'all 0.3s ease', position: 'relative', overflow: 'hidden' }} onClick={() => onClick(lot)}>
+      {/* Glowing top border */}
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2, background: 'linear-gradient(90deg, transparent, var(--accent), transparent)' }} />
+      
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 22, color: 'var(--text-primary)', marginBottom: 8, fontFamily: 'var(--font-display)' }}>{lot.name}</div>
+          <div style={{ fontSize: 15, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <MapPin size={16} color="var(--accent)" /> {lot.city}
+          </div>
+        </div>
+        
+        {/* Isolated Spot Image */}
+        <div style={{ width: 100, height: 100, flexShrink: 0 }}>
+          <img src="/images/mixed-lot.png" alt="Parking Spot" style={{ width: '100%', height: '100%', objectFit: 'contain', mixBlendMode: 'multiply' }} />
+        </div>
+      </div>
+      
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 20 }}>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}>Availability</span>
+            <div style={{ fontSize: 16, color: 'var(--text-primary)', marginTop: 4 }}>
+              <span style={{ fontWeight: 800, color: avail > 0 ? 'var(--green)' : 'var(--red)', fontSize: 24 }}>{avail}</span> / {lot.totalSpots}
+            </div>
+          </div>
+          <button className="btn btn-primary" style={{ borderRadius: 20, padding: '10px 20px' }} onClick={(e) => { e.stopPropagation(); onClick(lot) }}>View Spots</button>
+        </div>
+      <MiniSpotGrid lotId={lot.id} onUpdate={setAvail} />
+    </div>
+  )
+}
 
 export default function Landing() {
   const navigate = useNavigate()
@@ -10,6 +70,7 @@ export default function Landing() {
   const [spots, setSpots] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
+  const [isSearched, setIsSearched] = useState(false)
 
   useEffect(() => {
     fetchLots()
@@ -18,7 +79,7 @@ export default function Landing() {
   const fetchLots = async () => {
     try {
       const res = await lotAPI.getAll()
-      setLots(res.data)
+      setLots(res.data.filter(lot => lot.open && lot.adminApproved))
     } catch (err) {
       console.error(err)
     } finally {
@@ -40,7 +101,8 @@ export default function Landing() {
     setLoading(true)
     try {
       const res = await lotAPI.search({ query: searchQuery })
-      setLots(res.data)
+      setLots(res.data.filter(lot => lot.open && lot.adminApproved))
+      setIsSearched(true)
     } catch (err) {
       console.error(err)
     } finally {
@@ -58,7 +120,12 @@ export default function Landing() {
       try {
         const { latitude, longitude } = position.coords
         const res = await lotAPI.search({ lat: latitude, lng: longitude, radius: 10.0 })
-        setLots(res.data)
+        const filteredLots = res.data.filter(lot => lot.open && lot.adminApproved)
+        if (filteredLots.length === 0) {
+          alert('No open parking lots found near your location within a 10km radius.')
+        }
+        setLots(filteredLots)
+        setIsSearched(true)
       } catch (err) {
         console.error(err)
       } finally {
@@ -69,6 +136,13 @@ export default function Landing() {
       setLoading(false)
       alert('Failed to get location')
     })
+  }
+
+  const handleClearSearch = () => {
+    setSearchQuery('')
+    setIsSearched(false)
+    setLoading(true)
+    fetchLots()
   }
 
   return (
@@ -88,7 +162,7 @@ export default function Landing() {
         </div>
         <div className="landing-nav-btns">
           <Link to="/login" className="btn btn-secondary" style={{ padding: '10px 24px', fontSize: 14 }}>Sign In</Link>
-          <Link to="/register" className="btn btn-primary" style={{ padding: '10px 24px', fontSize: 14 }}>Get Started</Link>
+          <Link to="/join" className="btn btn-primary" style={{ padding: '10px 24px', fontSize: 14 }}>Get Started</Link>
         </div>
       </header>
 
@@ -120,7 +194,7 @@ export default function Landing() {
             <button className="btn btn-primary" onClick={() => document.getElementById('lots').scrollIntoView({ behavior: 'smooth' })} style={{ padding: '18px 40px', fontSize: 16, borderRadius: 30 }}>
               Browse Locations <ArrowRight size={18} />
             </button>
-            <Link to="/register" className="btn btn-secondary" style={{ padding: '18px 40px', fontSize: 16, borderRadius: 30, background: 'rgba(255,255,255,0.8)', border: '1px solid var(--border)' }}>
+            <Link to="/join" className="btn btn-secondary" style={{ padding: '18px 40px', fontSize: 16, borderRadius: 30, background: 'rgba(255,255,255,0.8)', border: '1px solid var(--border)' }}>
               Create Account
             </Link>
           </div>
@@ -174,32 +248,27 @@ export default function Landing() {
             <button className="btn btn-secondary" style={{ padding: '0 24px' }} onClick={handleGpsSearch}>
               <MapPin size={16} /> Use My Location
             </button>
+            {isSearched && (
+              <button className="btn btn-secondary" style={{ padding: '0 24px', background: 'rgba(239,68,68,0.1)', color: 'var(--red)', border: '1px solid rgba(239,68,68,0.3)' }} onClick={handleClearSearch}>
+                Reset
+              </button>
+            )}
           </div>
 
           {loading ? <div className="loading"><div className="spinner"/><span>Loading locations...</span></div> : 
-            <div className="grid-3">
-              {lots.map((lot, i) => (
-                <div key={lot.id} className={`glass-card stagger-${(i % 4) + 1}`} style={{ cursor: 'pointer', transition: 'all 0.3s ease', position: 'relative', overflow: 'hidden' }} onClick={() => handleLotClick(lot)}>
-                  {/* Glowing top border */}
-                  <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2, background: 'linear-gradient(90deg, transparent, var(--accent), transparent)' }} />
-                  
-                  <div style={{ fontWeight: 800, fontSize: 22, color: 'var(--text-primary)', marginBottom: 8, fontFamily: 'var(--font-display)' }}>{lot.name}</div>
-                  <div style={{ fontSize: 15, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 24 }}>
-                    <MapPin size={16} color="var(--accent)" /> {lot.city}
-                  </div>
-                  
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 20 }}>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}>Availability</span>
-                      <div style={{ fontSize: 16, color: 'var(--text-primary)', marginTop: 4 }}>
-                        <span style={{ fontWeight: 800, color: lot.availableSpots > 0 ? 'var(--green)' : 'var(--red)', fontSize: 24 }}>{lot.availableSpots}</span> / {lot.totalSpots}
-                      </div>
-                    </div>
-                    <button className="btn btn-primary" style={{ borderRadius: 20, padding: '10px 20px' }} onClick={(e) => { e.stopPropagation(); handleLotClick(lot) }}>View Spots</button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            lots.length > 0 ? (
+              <div className="grid-3">
+                {lots.map((lot, i) => (
+                  <LotCard key={lot.id} lot={lot} index={i} onClick={handleLotClick} />
+                ))}
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '60px 20px', background: 'rgba(255,255,255,0.5)', borderRadius: 16, border: '1px dashed var(--border)' }}>
+                <MapPin size={48} color="var(--text-muted)" style={{ marginBottom: 16, opacity: 0.5 }} />
+                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>No Lots Found</div>
+                <div style={{ color: 'var(--text-secondary)' }}>We couldn't find any open parking lots matching your criteria.</div>
+              </div>
+            )
           }
         </div>
       </section>
@@ -216,7 +285,7 @@ export default function Landing() {
             <div style={{ background: 'var(--bg-card)', padding: '30px 40px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, margin: 0, color: 'var(--text-primary)' }}>{selectedLot.name}</h2>
-                <p style={{ fontSize: 15, color: 'var(--text-muted)', margin: '4px 0 0' }}>{selectedLot.city} • {selectedLot.availableSpots} spots available</p>
+                <p style={{ fontSize: 15, color: 'var(--text-muted)', margin: '4px 0 0' }}>{selectedLot.city} • {spots.length} spots available</p>
               </div>
               <button className="modal-close" onClick={() => setSelectedLot(null)} style={{ background: 'var(--bg-card2)', width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)' }}>✕</button>
             </div>
@@ -233,7 +302,9 @@ export default function Landing() {
                     }}>
                       <div style={{ position: 'absolute', top: 0, left: 0, width: 4, height: '100%', background: 'var(--green)' }} />
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <ParkingSquare size={24} color="var(--green)" />
+                        {spot.vehicleType === '2W' ? <Bike size={24} color="var(--green)" /> : 
+                         spot.vehicleType === 'HEAVY' ? <Truck size={24} color="var(--green)" /> : 
+                         <Car size={24} color="var(--green)" />}
                         <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '1px' }}>ID: {spot.id}</span>
                       </div>
                       <div>

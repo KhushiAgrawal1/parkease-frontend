@@ -1,14 +1,16 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { GoogleLogin } from '@react-oauth/google'
 import { useAuth } from '../context/AuthContext'
 import { authAPI } from '../services/api'
 import toast from 'react-hot-toast'
-import { Zap, Mail, Lock, ArrowRight, CheckCircle, User, Phone } from 'lucide-react'
+import { Zap, Mail, Lock, ArrowRight, CheckCircle, User, Phone, Car, Building } from 'lucide-react'
 
 export default function Register() {
   const navigate = useNavigate()
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', confirmPassword: '', phone: '', role: 'DRIVER' })
+  const location = useLocation()
+  const roleParam = new URLSearchParams(location.search).get('role') || 'DRIVER'
+  const [form, setForm] = useState({ fullName: '', email: '', password: '', confirmPassword: '', phone: '', role: roleParam })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [requireOtp, setRequireOtp] = useState(false)
@@ -73,7 +75,8 @@ export default function Register() {
       const userData = {
         email: res.data.email,
         id: res.data.userId,
-        role: res.data.role
+        role: res.data.role,
+        fullName: res.data.fullName
       }
       login(token, userData)
       toast.success('Google Sign-In successful!')
@@ -167,6 +170,19 @@ export default function Register() {
           ) : (
             <>
               <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                
+                {/* Dynamic Role Badge */}
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+                  <div style={{ 
+                    background: form.role === 'MANAGER' ? 'rgba(139, 92, 246, 0.1)' : 'rgba(59, 130, 246, 0.1)',
+                    color: form.role === 'MANAGER' ? '#8b5cf6' : '#3b82f6',
+                    padding: '8px 16px', borderRadius: 20, fontSize: 13, fontWeight: 700,
+                    display: 'inline-flex', alignItems: 'center', gap: 6
+                  }}>
+                    {form.role === 'MANAGER' ? <><Building size={16} /> Registering as Manager</> : <><Car size={16} /> Registering as Driver</>}
+                  </div>
+                </div>
+
                 <div className="input-group">
                   <label>Full Name</label>
                   <div style={{ position: 'relative' }}>

@@ -24,7 +24,8 @@ export default function Login() {
       const userData = {
         email: res.data.email || form.username,
         id: res.data.userId,
-        role: res.data.role || 'DRIVER'
+        role: res.data.role || 'DRIVER',
+        fullName: res.data.fullName
       }
 
       login(token, userData)
@@ -45,7 +46,8 @@ export default function Login() {
       const userData = {
         email: res.data.email,
         id: res.data.userId,
-        role: res.data.role
+        role: res.data.role,
+        fullName: res.data.fullName
       }
       login(token, userData)
       toast.success('Google Sign-In successful!')
@@ -176,7 +178,7 @@ export default function Login() {
           <div style={{ textAlign: 'center', marginTop: 32 }}>
             <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: 14 }}>
               Don't have an account?{' '}
-              <Link to="/register" style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600, transition: 'var(--transition)' }}>
+              <Link to="/join" style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600, transition: 'var(--transition)' }}>
                 Sign up for free
               </Link>
             </p>

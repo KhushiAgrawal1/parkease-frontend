@@ -14,6 +14,7 @@ import Vehicles from './pages/Vehicles'
 import Payments from './pages/Payments'
 import AdminDashboard from './pages/AdminDashboard'
 import Landing from './pages/Landing'
+import RoleSelection from './pages/RoleSelection'
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { isAuthenticated, user, loading } = useAuth()
@@ -59,6 +60,7 @@ export default function App() {
         />
         <Routes>
           <Route path="/" element={<PublicRoute><Landing /></PublicRoute>} />
+          <Route path="/join" element={<PublicRoute><RoleSelection /></PublicRoute>} />
           <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
           <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
           

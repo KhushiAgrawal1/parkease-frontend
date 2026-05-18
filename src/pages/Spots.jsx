@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { spotAPI, lotAPI } from '../services/api'
 import toast from 'react-hot-toast'
-import { Plus, ParkingSquare, X, RefreshCw, CheckCircle, XCircle, Unlock, Lock } from 'lucide-react'
+import { Plus, Grid, X, RefreshCw, CheckCircle, XCircle, Unlock, Lock, Car, Bike, Truck, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 function SpotModal({ open, onClose, lots, onCreated }) {
@@ -29,7 +29,10 @@ function SpotModal({ open, onClose, lots, onCreated }) {
       await spotAPI.create({ 
         ...form, 
         lotId: Number(form.lotId), 
-        pricePerHour: Number(form.pricePerHour) 
+        pricePerHour: Number(form.pricePerHour),
+        handicapped: form.isHandicapped,
+        evcharging: form.isEVCharging,
+        evCharging: form.isEVCharging
       })
       toast.success('Spot created!')
       onCreated()
@@ -173,7 +176,10 @@ function BulkSpotModal({ open, onClose, lots, allSpots, onCreated }) {
         vehicleType: form.vehicleType,
         pricePerHour: Number(form.pricePerHour),
         isEVCharging: form.isEVCharging,
-        isHandicapped: form.isHandicapped
+        isHandicapped: form.isHandicapped,
+        handicapped: form.isHandicapped,
+        evcharging: form.isEVCharging,
+        evCharging: form.isEVCharging
       }))
 
       await spotAPI.bulkCreate(newSpots)
@@ -273,7 +279,10 @@ function EditSpotModal({ open, onClose, spot, onUpdated }) {
     try {
       await spotAPI.update(spot.id, { 
         ...form, 
-        pricePerHour: Number(form.pricePerHour) 
+        pricePerHour: Number(form.pricePerHour),
+        handicapped: form.isHandicapped,
+        evcharging: form.isEVCharging,
+        evCharging: form.isEVCharging
       })
       toast.success('Spot updated!')
       onUpdated()
@@ -355,11 +364,20 @@ export default function Spots() {
   const [editSpot, setEditSpot] = useState(null)
 
   useEffect(() => {
-    lotAPI.getAll().then(r => {
-      setLots(r.data)
-      if (r.data.length > 0) setSelectedLot(String(r.data[0].id))
-    }).catch(() => {})
-  }, [])
+    const fetchLotsForSpots = async () => {
+      try {
+        let res;
+        if (user?.role === 'MANAGER') {
+          res = await lotAPI.getByManager(user.id);
+        } else {
+          res = await lotAPI.getAll();
+        }
+        setLots(res.data)
+        if (res.data.length > 0) setSelectedLot(String(res.data[0].id))
+      } catch (err) {}
+    }
+    if (user) fetchLotsForSpots()
+  }, [user])
 
   const fetchSpots = async (lotId) => {
     if (!lotId) return
@@ -402,13 +420,34 @@ export default function Spots() {
   const available = spots.filter(s => s.status === 'AVAILABLE').length
   const occupied = spots.filter(s => s.status === 'OCCUPIED').length
 
+  const getTypeColor = (type) => {
+    switch(type) {
+      case 'COMPACT': return '#3b82f6' // Blue
+      case 'STANDARD': return '#64748b' // Slate
+      case 'LARGE': return '#8b5cf6' // Purple
+      case 'MOTORBIKE': return '#f97316' // Orange
+      case 'EV': return '#14b8a6' // Teal
+      default: return '#64748b'
+    }
+  }
+
   return (
     <div>
       <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h1>Parking Spots</h1>
-            <p>View and manage individual parking spots</p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ 
+              width: 52, height: 52, borderRadius: 14, 
+              background: 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(99,102,241,0.05))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid rgba(99,102,241,0.2)'
+            }}>
+              <Grid size={28} color="var(--accent-bright)" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>Parking Spots</h1>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 14 }}>View and manage individual parking spots</p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={() => fetchSpots(selectedLot)}><RefreshCw size={14} /></button>
@@ -453,41 +492,77 @@ export default function Spots() {
         <div className="loading"><div className="spinner" /><span>Loading spots…</span></div>
       ) : spots.length === 0 ? (
         <div className="empty-state">
-          <ParkingSquare size={40} />
+          <Grid size={40} />
           <p>No spots found for this lot</p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12 }}>
-          {spots.map((spot, i) => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 24 }}>
+          {spots.map((spot, i) => {
+            const typeColor = getTypeColor(spot.spotType);
+            return (
             <div key={spot.id} className={`stagger-${(i % 4) + 1}`} style={{
-              background: spot.status === 'AVAILABLE' ? 'rgba(34,197,94,0.05)' : 'rgba(239,68,68,0.05)',
-              border: `1px solid ${spot.status === 'AVAILABLE' ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)'}`,
+              background: spot.status === 'AVAILABLE' ? 'linear-gradient(145deg, rgba(34,197,94,0.1), rgba(34,197,94,0.02))' : 'linear-gradient(145deg, rgba(239,68,68,0.1), rgba(239,68,68,0.02))',
+              border: `2px solid ${spot.status === 'AVAILABLE' ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)'}`,
+              borderTop: `6px solid ${spot.status === 'AVAILABLE' ? 'var(--green)' : 'var(--red)'}`,
               borderRadius: 12,
               padding: 16,
               display: 'flex',
               flexDirection: 'column',
-              gap: 10,
+              gap: 12,
               transition: 'var(--transition)',
               backdropFilter: 'blur(20px)',
+              position: 'relative',
+              overflow: 'hidden'
             }}
-            onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = 'var(--shadow-card)' }}
+            onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = `0 10px 25px -5px ${typeColor}30, 0 8px 10px -6px ${typeColor}20` }}
             onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <ParkingSquare size={18} color={spot.status === 'AVAILABLE' ? 'var(--green)' : 'var(--red)'} />
-                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>#{spot.id}</span>
+              
+              {/* Vehicle Image */}
+              <div style={{ position: 'absolute', right: -15, top: 15, opacity: spot.status === 'OCCUPIED' ? 1 : 0.4, pointerEvents: 'none', transition: 'all 0.3s ease' }}>
+                <img 
+                  src={spot.vehicleType === '2W' ? '/images/bike.png' : spot.vehicleType === 'HEAVY' ? '/images/truck.png' : '/images/car.png'} 
+                  alt={spot.vehicleType} 
+                  style={{ 
+                    width: 120, 
+                    height: 120, 
+                    objectFit: 'contain', 
+                    filter: spot.status === 'AVAILABLE' ? 'grayscale(100%)' : 'drop-shadow(0 10px 15px rgba(0,0,0,0.3))' 
+                  }}
+                />
               </div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>
-                {spot.spotNumber}
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ padding: 6, background: spot.status === 'AVAILABLE' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)', borderRadius: 8 }}>
+                    {spot.vehicleType === '2W' ? <Bike size={20} color={spot.status === 'AVAILABLE' ? 'var(--green)' : 'var(--red)'} /> : 
+                     spot.vehicleType === 'HEAVY' ? <Truck size={20} color={spot.status === 'AVAILABLE' ? 'var(--green)' : 'var(--red)'} /> : 
+                     <Car size={20} color={spot.status === 'AVAILABLE' ? 'var(--green)' : 'var(--red)'} />}
+                  </div>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>#{spot.id}</span>
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'white', background: typeColor, padding: '2px 8px', borderRadius: 12, boxShadow: `0 2px 8px ${typeColor}60` }}>
+                  ₹{spot.pricePerHour}/hr
+                </div>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                <span className="badge badge-primary">{spot.spotType}</span>
-                <span className="badge badge-secondary">{spot.vehicleType}</span>
-                {spot.isEVCharging && <span className="badge badge-success">⚡ EV</span>}
-                {spot.isHandicapped && <span className="badge badge-reserved">♿</span>}
+              
+              <div style={{ zIndex: 1 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 8, letterSpacing: '-0.5px', textShadow: `0 0 15px ${typeColor}40` }}>
+                  {spot.spotNumber}
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="badge" style={{ background: typeColor, color: 'white', border: 'none', fontWeight: 700, boxShadow: `0 2px 6px ${typeColor}40` }}>{spot.spotType}</span>
+                  {(spot.isEVCharging || spot.evcharging || spot.evCharging) && <span className="badge badge-success"><Zap size={10} style={{marginRight: 2}}/> EV</span>}
+                  {(spot.isHandicapped || spot.handicapped) && <span className="badge badge-reserved">♿ Reserved</span>}
+                </div>
               </div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>₹{spot.pricePerHour}/hr</div>
-              <span className={`badge badge-${spot.status?.toLowerCase()}`}>{spot.status}</span>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              
+              <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px dashed var(--border)', zIndex: 1 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>STATUS</span>
+                  <span className={`badge badge-${spot.status?.toLowerCase()}`} style={{ fontWeight: 800 }}>{spot.status}</span>
+                </div>
+                
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   onClick={() => handleToggle(spot)}
                   className={`btn btn-sm ${spot.status === 'AVAILABLE' ? 'btn-danger' : 'btn-success'}`}
@@ -495,11 +570,13 @@ export default function Spots() {
                 >
                   {spot.status === 'AVAILABLE' ? <><Lock size={12} /> Occupy</> : <><Unlock size={12} /> Free</>}
                 </button>
-                <button className="btn btn-sm btn-secondary" onClick={() => setEditSpot(spot)}>Edit</button>
+                <button className="btn btn-sm btn-secondary" onClick={() => setEditSpot({...spot, isEVCharging: (spot.isEVCharging || spot.evCharging || spot.evcharging), isHandicapped: (spot.isHandicapped || spot.handicapped)})}>Edit</button>
                 <button className="btn btn-sm btn-danger" onClick={() => handleDelete(spot.id)} style={{ padding: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Delete Spot"><X size={14} style={{ pointerEvents: 'none' }} /></button>
               </div>
             </div>
-          ))}
+            </div>
+            );
+          })}
         </div>
       )}
 

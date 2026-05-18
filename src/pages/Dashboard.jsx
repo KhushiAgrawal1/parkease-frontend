@@ -3,7 +3,7 @@ import { bookingAPI, lotAPI, adminAPI, analyticsAPI } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import {
   CalendarCheck, MapPin, Car, CreditCard, TrendingUp,
-  CheckCircle, XCircle, Clock, Activity, ArrowRight
+  CheckCircle, XCircle, Clock, Activity, ArrowRight, Download
 } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { Link } from 'react-router-dom'
@@ -40,7 +40,7 @@ export default function Dashboard() {
             lotAPI.getPending(),
             analyticsAPI.getPlatform(),
             bookingAPI.getStatusCount(),
-            adminAPI.getAllUsers()
+            adminAPI.getUsers()
           ])
           
           setLots(lotsRes.data)
@@ -56,7 +56,7 @@ export default function Dashboard() {
             lotAPI.getByManager(user.id),
             bookingAPI.getAnalytics(),
             bookingAPI.getStatusCount(),
-            adminAPI.getAllUsers()
+            adminAPI.getUsers()
           ])
           setLots(lotsRes.data)
           setAnalytics(analyticsRes.data)
@@ -81,13 +81,20 @@ export default function Dashboard() {
       }
     }
     fetchData()
+    const interval = setInterval(fetchData, 5000)
+    return () => clearInterval(interval)
   }, [user])
 
   const handleApprove = async (id) => {
     try {
       await lotAPI.approve(id)
       setPendingLots(prev => prev.filter(l => l.id !== id))
-      toast.success("Lot approved successfully")
+      toast.success(
+        <div>
+          <strong>✅ Lot Approved</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Lot-service updated status. Ready for bookings!</p>
+        </div>
+      )
       if (user.role === 'ADMIN') {
         const lotsRes = await lotAPI.getAllAdmin()
         setLots(lotsRes.data)
@@ -101,7 +108,13 @@ export default function Dashboard() {
     try {
       await lotAPI.suspend(id)
       setLots(prev => prev.filter(l => l.id !== id))
-      toast.success("Lot suspended successfully")
+      toast(
+        <div>
+          <strong>⛔ Lot Suspended</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Lot-service halted operations immediately.</p>
+        </div>,
+        { style: { background: '#dc2626', color: '#fff' } }
+      )
       if (user.role === 'ADMIN') {
         const lotsRes = await lotAPI.getAllAdmin()
         setLots(lotsRes.data)
@@ -124,10 +137,20 @@ export default function Dashboard() {
     }
   }
 
-  const handleToggleSurge = async (id) => {
+  const handleToggleSurge = async (lotId, isOpen) => {
+    if (!isOpen) {
+      toast.error("Surge pricing can only be enabled when the lot is open")
+      return
+    }
     try {
-      await lotAPI.toggleSurge(id)
-      toast.success("Surge pricing toggled")
+      await lotAPI.toggleSurge(lotId)
+      toast.success(
+        <div>
+          <strong>⚡ Surge Pricing Toggled</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Lot-service synchronized new rates.</p>
+        </div>,
+        { style: { background: '#f59e0b', color: '#fff' } }
+      )
       const lotsRes = await lotAPI.getByManager(user.id)
       setLots(lotsRes.data)
     } catch (err) {
@@ -156,6 +179,42 @@ export default function Dashboard() {
     count: val,
     color: STATUS_COLORS[key] || '#64748b'
   }))
+
+  const handleDownloadReport = () => {
+    if (!platformAnalytics) return
+    const lines = []
+    lines.push('PARKEASE PLATFORM REVENUE REPORT')
+    lines.push(`Generated On: ${new Date().toLocaleString()}`)
+    lines.push('')
+    lines.push('--- PLATFORM OVERVIEW ---')
+    lines.push(`Total Revenue,Rs. ${platformAnalytics.totalRevenue}`)
+    lines.push(`Total Bookings,${platformAnalytics.totalBookings}`)
+    lines.push(`Total Active Lots,${platformAnalytics.totalLots || lots.length}`)
+    lines.push('')
+    lines.push('--- MOST BOOKED CITIES ---')
+    if (platformAnalytics.mostBookedCities) {
+      Object.entries(platformAnalytics.mostBookedCities)
+        .sort((a,b) => b[1]-a[1])
+        .forEach(([city, count]) => lines.push(`${city},${count} Bookings`))
+    }
+    lines.push('')
+    lines.push('--- VEHICLE DEMOGRAPHICS ---')
+    if (platformAnalytics.vehicleTypeBreakdown) {
+      Object.entries(platformAnalytics.vehicleTypeBreakdown)
+        .forEach(([type, count]) => lines.push(`${type},${count}`))
+    }
+    
+    const blob = new Blob([lines.join('\\n')], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ParkEase_Revenue_Report_${new Date().toISOString().split('T')[0]}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    toast.success('Revenue Report generated!')
+  }
 
   const CustomTooltip = ({ active, payload, label }) => {
     if (!active || !payload?.length) return null
@@ -277,20 +336,31 @@ export default function Dashboard() {
                 <div>
                   <div style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
                     {lot.name} 
-                    {lot.surgeActive && <span className="badge badge-reserved">⚡ SURGE ACTIVE</span>}
+                    {(lot.surgeActive || lot.isSurgeActive) && <span className="badge badge-reserved">⚡ SURGE ACTIVE</span>}
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>
                     {lot.availableSpots} / {lot.totalSpots} Spots Available · ★ {lot.averageRating?.toFixed(1) || '0.0'}
-                    {!lot.open && <span style={{ marginLeft: 8, color: 'var(--red)', fontWeight: 600 }}>CLOSED FOR MAINTENANCE</span>}
+                    {!lot.adminApproved && <span style={{ marginLeft: 8, color: 'var(--amber)', fontWeight: 600 }}>PENDING APPROVAL</span>}
+                    {lot.adminApproved && !lot.open && <span style={{ marginLeft: 8, color: 'var(--red)', fontWeight: 600 }}>CLOSED FOR MAINTENANCE</span>}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button className={`btn btn-sm ${lot.open ? 'btn-danger' : 'btn-success'}`} onClick={() => handleToggleOpen(lot.id)}>
-                    {lot.open ? 'Close Lot' : 'Open Lot'}
-                  </button>
-                  <button className={`btn btn-sm ${lot.surgeActive ? 'btn-secondary' : 'btn-primary'}`} onClick={() => handleToggleSurge(lot.id)}>
-                    {lot.surgeActive ? 'Disable Surge' : 'Enable Surge'}
-                  </button>
+                  {lot.adminApproved ? (
+                    <>
+                      <button className={`btn btn-sm ${lot.open ? 'btn-danger' : 'btn-success'}`} onClick={() => handleToggleOpen(lot.id)}>
+                        {lot.open ? 'Close Lot' : 'Open Lot'}
+                      </button>
+                      <button 
+                        className={`btn btn-sm ${(lot.surgeActive || lot.isSurgeActive) ? 'btn-secondary' : 'btn-primary'}`} 
+                        onClick={() => handleToggleSurge(lot.id, lot.open)}
+                        style={{ opacity: lot.open ? 1 : 0.5, cursor: lot.open ? 'pointer' : 'not-allowed' }}
+                      >
+                        {(lot.surgeActive || lot.isSurgeActive) ? 'Disable Surge' : 'Enable Surge'}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="badge badge-reserved" style={{ padding: '6px 12px' }}>Awaiting Admin Approval</span>
+                  )}
                 </div>
               </div>
             ))
@@ -314,8 +384,19 @@ export default function Dashboard() {
           <div className="stat-label">All Lots</div>
           <div className="stat-value">{platformAnalytics?.totalLots ?? lots.length}</div>
         </div>
-        <div className="stat-card teal">
-          <div className="stat-label">Total Revenue</div>
+        <div className="stat-card teal" style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div className="stat-label">Total Revenue</div>
+            <button 
+              onClick={handleDownloadReport} 
+              style={{ background: 'rgba(20, 184, 166, 0.1)', border: '1px solid rgba(20, 184, 166, 0.2)', borderRadius: 4, padding: '4px 8px', color: 'var(--teal)', display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, fontWeight: 700, transition: 'var(--transition)' }}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(20, 184, 166, 0.2)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'rgba(20, 184, 166, 0.1)'}
+              title="Download Revenue Report"
+            >
+              <Download size={12} /> CSV
+            </button>
+          </div>
           <div className="stat-value">₹{platformAnalytics?.totalRevenue?.toFixed(0) ?? '—'}</div>
         </div>
         <div className="stat-card violet">
@@ -416,8 +497,22 @@ export default function Dashboard() {
   return (
     <div>
       <div className="page-header">
-        <h1>Dashboard</h1>
-        <p>Welcome back, <strong style={{ color: 'var(--accent-bright)' }}>{user?.email}</strong> · Real-time parking overview</p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ 
+              width: 52, height: 52, borderRadius: 14, 
+              background: 'linear-gradient(135deg, rgba(245,158,11,0.2), rgba(245,158,11,0.05))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid rgba(245,158,11,0.2)'
+            }}>
+              <Activity size={28} color="var(--amber)" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>Dashboard</h1>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 14 }}>Welcome back, <strong style={{ color: 'var(--accent-bright)' }}>{user?.fullName || user?.email}</strong> · Real-time parking overview</p>
+            </div>
+          </div>
+        </div>
       </div>
 
       {user?.role === 'DRIVER' && renderDriverDashboard()}

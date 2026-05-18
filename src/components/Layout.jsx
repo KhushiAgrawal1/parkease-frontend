@@ -18,7 +18,7 @@ const navItems = [
   { to: '/admin', icon: Shield, label: 'Admin Panel', roles: ['ADMIN'] },
 ]
 
-function ProfileModal({ open, onClose, user }) {
+function ProfileModal({ open, onClose, user, updateUser }) {
   const [form, setForm] = useState({
     fullName: user?.fullName || '',
     phone: user?.phone || '',
@@ -30,6 +30,20 @@ function ProfileModal({ open, onClose, user }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    // Validations
+    if (!form.fullName || form.fullName.trim().length < 3) {
+      return toast.error('Full Name must be at least 3 characters long')
+    }
+    
+    if (form.phone && !/^[6-9]\d{9}$/.test(form.phone)) {
+      return toast.error('Please enter a valid 10-digit Indian phone number')
+    }
+
+    if (form.password && form.password.length < 6) {
+      return toast.error('Password must be at least 6 characters long')
+    }
+
     setLoading(true)
     try {
       // Import here to avoid circular dependency issues if api.js imports auth context
@@ -38,7 +52,14 @@ function ProfileModal({ open, onClose, user }) {
       if (!dataToSubmit.password) delete dataToSubmit.password // Don't send empty password
       
       const res = await authAPI.updateProfile(user.id, dataToSubmit)
-      toast.success('Profile updated successfully! Please re-login to see all changes.')
+      updateUser({ fullName: form.fullName, phone: form.phone })
+      toast(
+        <div>
+          <strong>👤 Profile Updated</strong>
+          <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.9 }}>Your personal information has been successfully saved.</p>
+        </div>, 
+        { style: { background: '#10b981', color: '#fff' } }
+      )
       onClose()
     } catch (err) {
       toast.error(`Error (ID: ${user?.id}): ` + (err.response?.data?.message || 'Failed to update profile'))
@@ -92,25 +113,85 @@ function ProfileModal({ open, onClose, user }) {
 }
 
 export default function Layout() {
-  const { user, logout } = useAuth()
+  const { user, logout, updateUser } = useAuth()
   const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
+  const notifRef = React.useRef(null)
 
   React.useEffect(() => {
-    if (user?.id) {
-      notifyAPI.getByUser(user.id)
-        .then(res => setNotifications(res.data?.length > 0 ? res.data : [{id: 1, message: 'Welcome to ParkEase!', createdAt: new Date().toISOString()}]))
-        .catch(err => console.error("Failed to load notifications", err))
+    const handleClickOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setShowNotifications(false)
+      }
     }
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [notifRef])
+
+  React.useEffect(() => {
+    let interval;
+    if (user?.id) {
+      const fetchNotifications = () => {
+        notifyAPI.getByUser(user.id)
+          .then(res => {
+            let data = res.data || []
+            
+            // Filter out old verification emails to avoid confusion
+            data = data.filter(n => !n.message?.includes('Verify Your Email'))
+            
+            const welcomeRead = sessionStorage.getItem(`parkease_welcome_${user.id}`)
+            if (!welcomeRead) {
+              data.unshift({id: 'welcome', message: 'Welcome to ParkEase!', createdAt: new Date().toISOString()})
+            }
+            
+            setNotifications(data)
+            const readCount = parseInt(sessionStorage.getItem(`parkease_read_count_${user.id}`) || '0', 10)
+            setUnreadCount(Math.max(0, data.length - readCount))
+          })
+          .catch(err => console.error("Failed to load notifications", err))
+      }
+      
+      fetchNotifications()
+      interval = setInterval(fetchNotifications, 10000)
+    }
+    return () => clearInterval(interval)
   }, [user])
 
+  const handleToggleNotifications = () => {
+    setShowNotifications(!showNotifications)
+    if (!showNotifications) {
+      setUnreadCount(0)
+      sessionStorage.setItem(`parkease_read_count_${user?.id}`, notifications.length.toString())
+      if (notifications.some(n => n.id === 'welcome')) {
+        sessionStorage.setItem(`parkease_welcome_${user?.id}`, 'true')
+      }
+    }
+  }
+
   const handleLogout = () => {
+    sessionStorage.removeItem(`parkease_welcome_${user?.id}`)
+    sessionStorage.removeItem(`parkease_read_count_${user?.id}`)
     logout()
     toast.success('Logged out successfully')
     navigate('/login')
+  }
+
+  const formatMessage = (msg) => {
+    if (!msg) return '';
+    if (msg.includes('<')) {
+      let text = msg.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                   .replace(/<[^>]*>?/gm, ' ')
+                   .replace(/\s+/g, ' ').trim();
+      
+      text = text.replace(/^ParkEase\s+SMART\s+PARKING\s+/i, '');
+      
+      return text.length > 80 ? text.substring(0, 80) + '...' : text;
+    }
+    return msg;
   }
 
   return (
@@ -203,7 +284,7 @@ export default function Layout() {
               fontSize: 14, fontWeight: 700, color: 'white', flexShrink: 0,
               boxShadow: '0 4px 10px rgba(124,58,237,0.3)'
             }}>
-              {user?.email?.[0]?.toUpperCase() || 'U'}
+              {user?.fullName?.[0]?.toUpperCase() || (user?.email?.[0]?.toUpperCase() || 'U')}
             </div>
             <div style={{ overflow: 'hidden' }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -260,13 +341,13 @@ export default function Layout() {
           <div style={{ flex: 1 }} />
 
           {/* Notifications */}
-          <div style={{ position: 'relative' }}>
+          <div style={{ position: 'relative' }} ref={notifRef}>
             <button 
-              onClick={() => setShowNotifications(!showNotifications)}
+              onClick={handleToggleNotifications}
               style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', position: 'relative', display: 'flex', alignItems: 'center' }}
             >
               <Bell size={20} />
-              {notifications.length > 0 && (
+              {unreadCount > 0 && (
                 <span style={{
                   position: 'absolute', top: -5, right: -5,
                   background: 'var(--accent)', color: 'white',
@@ -274,7 +355,7 @@ export default function Layout() {
                   width: 16, height: 16, borderRadius: '50%',
                   display: 'flex', alignItems: 'center', justifyContent: 'center'
                 }}>
-                  {notifications.length}
+                  {unreadCount}
                 </span>
               )}
             </button>
@@ -295,7 +376,7 @@ export default function Layout() {
                 ) : (
                   notifications.map(n => (
                     <div key={n.id} style={{ fontSize: 13, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                      <div style={{ color: 'var(--text-primary)' }}>{n.message}</div>
+                      <div style={{ color: 'var(--text-primary)' }}>{formatMessage(n.message)}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
                         {new Date(n.createdAt).toLocaleString()}
                       </div>
@@ -340,7 +421,7 @@ export default function Layout() {
         }
       `}</style>
 
-      <ProfileModal open={showProfile} onClose={() => setShowProfile(false)} user={user} />
+      <ProfileModal open={showProfile} onClose={() => setShowProfile(false)} user={user} updateUser={updateUser} />
     </div>
   )
 }

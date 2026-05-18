@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { lotAPI, adminAPI } from '../services/api'
+import { lotAPI, adminAPI, spotAPI } from '../services/api'
 import toast from 'react-hot-toast'
 import { Plus, MapPin, X, RefreshCw, Building2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -74,6 +74,21 @@ function LotModal({ open, onClose, onCreated }) {
             <label>Longitude (Optional)</label>
             <input type="number" step="0.000001" value={form.longitude} onChange={e => setForm(f => ({ ...f, longitude: e.target.value }))} placeholder="e.g. 77.4126" />
           </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 10, gridColumn: '1 / -1' }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+              if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    setForm(f => ({ ...f, latitude: pos.coords.latitude, longitude: pos.coords.longitude }));
+                    toast.success('GPS location captured!');
+                  },
+                  () => toast.error('Failed to get GPS location')
+                )
+              }
+            }}>
+              <MapPin size={14} /> Use My Current GPS Location
+            </button>
+          </div>
           <div className="input-group">
             <label>Total Spots</label>
             <input type="number" value={form.totalSpots} onChange={e => setForm(f => ({ ...f, totalSpots: e.target.value }))} placeholder="e.g. 50" min="1" required />
@@ -99,36 +114,67 @@ function LotModal({ open, onClose, onCreated }) {
   )
 }
 
+function MiniSpotGrid({ lotId }) {
+  const [spots, setSpots] = useState([])
+  useEffect(() => {
+    spotAPI.getByLot(lotId).then(res => setSpots(res.data)).catch(() => {})
+  }, [lotId])
+
+  if (!spots || spots.length === 0) return <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>No spots configured</div>
+
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 16 }}>
+      {spots.map(spot => (
+        <div key={spot.id} title={`Spot ${spot.spotNumber} - ${spot.status}`} style={{
+          width: 14, height: 14, borderRadius: 3,
+          background: spot.status === 'AVAILABLE' ? 'var(--green)' : spot.status === 'OCCUPIED' ? 'var(--red)' : 'var(--amber)',
+          opacity: 0.8
+        }} />
+      ))}
+    </div>
+  )
+}
+
 export default function ParkingLots() {
   const { user } = useAuth()
   const [lots, setLots] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [search, setSearch] = useState('')
+  const [currentParams, setCurrentParams] = useState({})
 
-  const fetchLots = async (params = {}) => {
-    if (!user) return
+  const fetchLots = async (params = currentParams) => {
     setLoading(true)
     try {
       let res;
-      if (user.role === 'MANAGER') {
-        res = await lotAPI.getByManager(user.id)
-      } else if (Object.keys(params).length > 0) {
+      if (Object.keys(params).length > 0) {
         res = await lotAPI.search(params)
+        // If manager is searching, strictly filter to their own lots
+        if (user?.role === 'MANAGER') {
+          res.data = res.data.filter(l => l.managerId === user.id);
+        }
+      } else if (!user) {
+        res = await lotAPI.getAll()
+      } else if (user.role === 'MANAGER') {
+        res = await lotAPI.getByManager(user.id)
       } else if (user.role === 'ADMIN') {
         res = await lotAPI.getAllAdmin()
       } else {
         res = await lotAPI.getAll()
       }
-      setLots(res.data)
+      setLots(res.data || [])
     } catch { toast.error('Failed to load lots') }
     finally { setLoading(false) }
   }
 
-  useEffect(() => { fetchLots() }, [user])
+  useEffect(() => { 
+    fetchLots(currentParams)
+  }, [user, currentParams])
 
   const handleSearch = () => {
-    fetchLots({ query: search })
+    const params = { query: search }
+    setCurrentParams(params)
+    fetchLots(params)
   }
 
   const handleGpsSearch = () => {
@@ -139,7 +185,9 @@ export default function ParkingLots() {
     setLoading(true)
     navigator.geolocation.getCurrentPosition((position) => {
       const { latitude, longitude } = position.coords
-      fetchLots({ lat: latitude, lng: longitude, radius: 10.0 })
+      const params = { lat: latitude, lng: longitude, radius: 10.0 }
+      setCurrentParams(params)
+      fetchLots(params)
     }, () => {
       setLoading(false)
       toast.error('Failed to get location')
@@ -156,16 +204,40 @@ export default function ParkingLots() {
     }
   }
 
+  const toggleSurge = async (lotId, isOpen) => {
+    if (!isOpen) {
+      toast.error('Surge pricing can only be enabled when the lot is open');
+      return;
+    }
+    try {
+      await lotAPI.toggleSurge(lotId);
+      toast.success('Surge pricing toggled');
+      fetchLots();
+    } catch(e) {
+      toast.error('Failed to toggle surge pricing');
+    }
+  }
+
   const filtered = lots // already filtered by backend now, or we can keep fallback client-side filter
     // .filter(l => l.name?.toLowerCase().includes(search.toLowerCase()) || l.city?.toLowerCase().includes(search.toLowerCase()))
 
   return (
     <div>
       <div className="page-header" style={{ position: 'relative', overflow: 'hidden' }}>
-        <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h1>Parking Lots</h1>
-            <p>Manage your parking locations · {lots.length} lots</p>
+        <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ 
+              width: 52, height: 52, borderRadius: 14, 
+              background: 'linear-gradient(135deg, rgba(20,184,166,0.2), rgba(20,184,166,0.05))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid rgba(20,184,166,0.2)'
+            }}>
+              <MapPin size={28} color="var(--teal)" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>Parking Lots</h1>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 14 }}>Manage your parking locations · {lots.length} lots</p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={fetchLots}><RefreshCw size={14} /></button>
@@ -207,41 +279,78 @@ export default function ParkingLots() {
       ) : filtered.length === 0 ? (
         <div className="empty-state">
           <Building2 size={40} />
-          <p>No parking lots found</p>
+          <p>{currentParams?.lat ? 'No parking lots found near your location' : 'No parking lots found'}</p>
         </div>
       ) : (
         <div className="grid-3">
           {filtered.map((lot, i) => (
-            <div key={lot.id} className={`stat-card teal stagger-${(i % 4) + 1}`} style={{ cursor: 'default' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                <div className="stat-icon teal"><MapPin size={20} /></div>
-                <div style={{
-                  background: 'rgba(20,184,166,0.1)', color: 'var(--teal)',
-                  padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700,
-                }}>
-                  #{lot.id}
+            <div key={lot.id} className={`stagger-${(i % 4) + 1}`} style={{ 
+              background: (lot.open && lot.adminApproved) ? 'linear-gradient(145deg, rgba(20,184,166,0.1), rgba(20,184,166,0.02))' : 'linear-gradient(145deg, rgba(239,68,68,0.1), rgba(239,68,68,0.02))',
+              border: `2px solid ${(lot.open && lot.adminApproved) ? 'rgba(20,184,166,0.4)' : 'rgba(239,68,68,0.4)'}`,
+              borderTop: `6px solid ${(lot.open && lot.adminApproved) ? 'var(--teal)' : 'var(--red)'}`,
+              borderRadius: 12,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              transition: 'var(--transition)',
+              backdropFilter: 'blur(20px)',
+              position: 'relative',
+              overflow: 'hidden'
+            }}
+            onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = `0 10px 25px -5px ${lot.open ? 'rgba(20,184,166,0.3)' : 'rgba(239,68,68,0.3)'}` }}
+            onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none' }}>
+              
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                    <div style={{ padding: 6, background: (lot.open && lot.adminApproved) ? 'rgba(20,184,166,0.15)' : 'rgba(239,68,68,0.15)', borderRadius: 8 }}>
+                      <Building2 size={20} color={(lot.open && lot.adminApproved) ? 'var(--teal)' : 'var(--red)'} />
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>#{lot.id}</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 4, letterSpacing: '-0.5px' }}>
+                    {lot.name}
+                  </div>
+                </div>
+                
+                {/* Isolated Spot Image */}
+                <div style={{ width: 100, height: 100, flexShrink: 0, opacity: (lot.open && lot.adminApproved) ? 1 : 0.5 }}>
+                  <img src="/images/mixed-lot.png" alt="Parking Spot" style={{ width: '100%', height: '100%', objectFit: 'contain', mixBlendMode: 'multiply' }} />
                 </div>
               </div>
-              <div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
-                  {lot.name}
+
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                <div style={{ fontSize: 14, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 12 }}>
+                  <MapPin size={14} /> {lot.city}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8 }}>
-                  <MapPin size={12} /> {lot.city}
+                <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+                  {!lot.adminApproved && (
+                    <span className="badge badge-reserved" style={{ fontSize: 10 }}>PENDING</span>
+                  )}
+                  {lot.adminApproved && (
+                    <span className="badge badge-active" style={{ fontSize: 10 }}>APPROVED</span>
+                  )}
+                  <span className={`badge ${(lot.open && lot.adminApproved) ? 'badge-active' : 'badge-reserved'}`} style={{ fontSize: 10 }}>
+                    {(lot.open && lot.adminApproved) ? 'OPEN' : 'CLOSED'}
+                  </span>
                 </div>
-                {!lot.adminApproved && (
-                  <span className="badge badge-reserved" style={{ fontSize: 10, marginRight: 6 }}>PENDING</span>
-                )}
-                {lot.adminApproved && (
-                  <span className="badge badge-active" style={{ fontSize: 10, marginRight: 6 }}>APPROVED</span>
-                )}
-                <span className={`badge ${lot.open ? 'badge-active' : 'badge-reserved'}`} style={{ fontSize: 10 }}>
-                  {lot.open ? 'OPEN' : 'CLOSED'}
-                </span>
                 
-                {(user?.role === 'ADMIN' || user?.role === 'MANAGER') && (
-                  <div style={{ marginTop: 8 }}>
-                    <button className="btn btn-secondary btn-sm" onClick={() => toggleOpen(lot.id)}>Toggle Open/Close</button>
+                {(user?.role === 'ADMIN' || user?.id === lot.managerId) && (
+                  <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
+                    {lot.adminApproved ? (
+                      <>
+                        <button className="btn btn-secondary btn-sm" onClick={() => toggleOpen(lot.id)}>Toggle Open/Close</button>
+                        <button 
+                          className={`btn btn-sm ${(lot.surgeActive || lot.isSurgeActive) ? 'btn-danger' : 'btn-primary'}`} 
+                          onClick={() => toggleSurge(lot.id, lot.open)}
+                          style={{ opacity: lot.open ? 1 : 0.5, cursor: lot.open ? 'pointer' : 'not-allowed' }}
+                        >
+                          {(lot.surgeActive || lot.isSurgeActive) ? 'Disable Surge' : 'Enable Surge'}
+                        </button>
+                      </>
+                    ) : (
+                      <span className="badge badge-reserved" style={{ fontSize: 10, padding: '4px 8px' }}>Waiting for Admin Approval</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -254,6 +363,7 @@ export default function ParkingLots() {
                   {lot.totalSpots}
                 </span>
               </div>
+              <MiniSpotGrid lotId={lot.id} />
             </div>
           ))}
         </div>

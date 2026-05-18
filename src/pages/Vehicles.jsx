@@ -211,10 +211,20 @@ export default function Vehicles() {
   return (
     <div>
       <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h1>Vehicles</h1>
-            <p>Manage registered vehicles</p>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <div style={{ 
+              width: 52, height: 52, borderRadius: 14, 
+              background: 'linear-gradient(135deg, rgba(168,85,247,0.2), rgba(168,85,247,0.05))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid rgba(168,85,247,0.2)'
+            }}>
+              <Car size={28} color="var(--accent-bright)" />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>Vehicles</h1>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 14 }}>Manage registered vehicles</p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={() => fetchVehicles(userId)}><RefreshCw size={14} /></button>
@@ -248,8 +258,37 @@ export default function Vehicles() {
       ) : (
         <div className="grid-3">
           {vehicles.map((v, i) => (
-            <div key={v.id} className={`glass-card stagger-${(i % 4) + 1}`} style={{ position: 'relative' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div key={v.id} className={`stagger-${(i % 4) + 1}`} style={{ 
+              background: 'linear-gradient(145deg, #ffffff, #f8fafc)',
+              border: '1px solid var(--border)',
+              borderTop: `6px solid ${v.isEV ? 'var(--green)' : 'var(--accent-bright)'}`,
+              borderRadius: 12,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              transition: 'var(--transition)',
+              backdropFilter: 'blur(20px)',
+              position: 'relative',
+              overflow: 'hidden'
+            }}
+            onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = `0 10px 25px -5px rgba(0,0,0,0.5)` }}
+            onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none' }}>
+
+              {/* 3D Vehicle Image */}
+              <div style={{ position: 'absolute', right: -20, top: 20, opacity: 0.9, pointerEvents: 'none', transition: 'all 0.3s ease' }}>
+                <img 
+                  src={v.type === '2W' ? '/images/bike.png' : v.type === 'HEAVY' ? '/images/truck.png' : '/images/car.png'} 
+                  alt={v.type} 
+                  style={{ 
+                    width: 130, 
+                    height: 130, 
+                    objectFit: 'contain', 
+                    filter: 'drop-shadow(0 15px 25px rgba(0,0,0,0.6))' 
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16, zIndex: 1 }}>
                 <div style={{
                   width: 48, height: 48,
                   background: v.isEV ? 'var(--green-glow)' : 'var(--accent-glow)',
@@ -259,17 +298,17 @@ export default function Vehicles() {
                   {v.isEV ? <Zap size={22} color="var(--green)" /> : <Car size={22} color="var(--accent-bright)" />}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={() => setEditVehicle(v)} className="btn btn-secondary btn-sm" style={{ padding: '0 8px' }}>Edit</button>
+                  <button onClick={() => setEditVehicle(v)} className="btn btn-secondary btn-sm" style={{ padding: '0 8px', background: 'rgba(255,255,255,0.1)' }}>Edit</button>
                   <button onClick={() => handleDelete(v.id)} className="btn btn-danger btn-sm">
                     <Trash2 size={13} />
                   </button>
                 </div>
               </div>
 
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 2, letterSpacing: '0.5px' }}>
+              <div style={{ zIndex: 1, fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 2, letterSpacing: '0.5px' }}>
                 {v.licensePlate}
               </div>
-              <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 8 }}>
+              <div style={{ zIndex: 1, fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
                 {v.make} {v.model}
               </div>
 
